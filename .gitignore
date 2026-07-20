@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# This is a code artifact: raw query results and figures are intentionally
+# NOT tracked. Generated pipeline outputs (incl. the run_demo.sh demo) stay local:
+data/*.csv
+data/example/
+figures/
+*.xlsx
+# (data/README.md is kept — it documents the CSV contract.)

@@ -1,0 +1,65 @@
+-- ========================================================================
+-- NEAR Sharding Measurement Study — BigQuery SQL (performance / scalability)
+-- Paper: "From Topology to Performance ... NEAR Sharded Blockchain" (IEEE SMC 2026)
+-- Authors: Md. Ahsan Habib, Lu Peng (Tulane University)
+-- ------------------------------------------------------------------------
+-- Query    : Users per shard
+-- Metric   : account count assigned to each shard
+-- Shard era: 4-shard   (paper canonical window: 2021-11-17 – 2024-03-11)
+-- Window   : query filters block_date 2024-03-11 – 2024-03-11   [differs from canonical — align WHERE dates to reproduce the paper exactly]
+-- Tables   : transaction_actions
+-- Source   : 0 Previous/4 Shard (17 Nov 2021 - 11 Mar 2024)/allUserPerShard.csv
+-- Engine   : Google BigQuery (GoogleSQL / standard SQL)
+-- ========================================================================
+
+-- Step 1: Identify all unique accounts that are contracts by finding receivers of DEPLOY_CONTRACT actions.
+WITH contract_accounts AS (
+  SELECT DISTINCT
+    receiver_account_id AS contract_id
+  FROM
+    `bigquery-public-data.crypto_near_mainnet_us.transaction_actions`
+  WHERE
+    action_kind = 'DEPLOY_CONTRACT'
+    AND receiver_account_id IS NOT NULL
+),
+
+-- Step 2: Get a list of all unique accounts active in the specified period.
+-- An account is active if it signed or received any transaction action.
+all_active_accounts AS (
+  SELECT signer_account_id AS account_id FROM `bigquery-public-data.crypto_near_mainnet_us.transaction_actions`
+  WHERE block_date <= '2024-03-11' AND signer_account_id IS NOT NULL
+  UNION DISTINCT
+  SELECT receiver_account_id AS account_id FROM `bigquery-public-data.crypto_near_mainnet_us.transaction_actions`
+  WHERE block_date <= '2024-03-11' AND receiver_account_id IS NOT NULL
+),
+
+-- Step 3: Filter out contract accounts to get a list of "user only" accounts.
+-- We use an ANTI JOIN, which is an efficient way to find records in one table that do not have a match in another.
+user_accounts AS (
+  SELECT
+    t1.account_id
+  FROM
+    all_active_accounts AS t1
+  LEFT JOIN
+    contract_accounts AS t2
+  ON
+    t1.account_id = t2.contract_id
+  WHERE
+    t2.contract_id IS NULL -- This condition keeps only the accounts that are NOT in the contract_accounts list.
+)
+
+-- Step 4: Categorize user accounts into shards and count them.
+SELECT
+  CASE
+    WHEN account_id < 'aurora' THEN 0
+    WHEN account_id >= 'aurora' AND account_id < 'aurora-0' THEN 1
+    WHEN account_id >= 'aurora-0' AND account_id < 'kkuuue2akv_1630967379.near' THEN 2
+    ELSE 3
+  END AS shard_id,
+  COUNT(account_id) AS user_count
+FROM
+  user_accounts
+GROUP BY
+  shard_id
+ORDER BY
+  shard_id;
